@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>App Tela</title>
+<style>
+  body{margin:0;font-family:system-ui,sans-serif;background:#1e1f22;color:#dbdee1;display:flex;flex-direction:column;min-height:100vh}
+  header{padding:12px 16px;background:#2b2d31;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  input,button{font-size:16px;padding:10px 14px;border-radius:8px;border:0}
+  input{background:#383a40;color:inherit;width:10em}
+  button{background:#5865f2;color:#fff;cursor:pointer}
+  button.red{background:#da373c}
+  button:disabled{opacity:.5}
+  #status{padding:8px 16px;font-size:14px;color:#949ba4}
+  main{flex:1;display:flex;align-items:center;justify-content:center;padding:16px}
+  video{max-width:100%;max-height:80vh;background:#000;border-radius:8px}
+</style>
+</head>
+<body>
+<header>
+  <input id="sala" placeholder="Código da sala" autocomplete="off">
+  <button id="entrar">Entrar na chamada</button>
+  <button id="mudo" hidden>Mutar</button>
+  <button id="tela" hidden>Compartilhar tela</button>
+  <button id="sair" class="red" hidden>Sair</button>
+</header>
+<div id="status">Escolham um código (ex: nos2) e os dois entram com o mesmo.</div>
+<main><video id="video" autoplay playsinline controls hidden></video></main>
+<audio id="som" autoplay></audio>
+
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+// shortcut: só 2 pessoas por sala e usa o servidor grátis do PeerJS; trocar por servidor próprio se cair ou precisar de grupo.
+const $ = id => document.getElementById(id);
+const status = t => $('status').textContent = t;
+let peer, mic, tela, outro, chamadaTela;
+
+$('entrar').onclick = async () => {
+  const sala = $('sala').value.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!sala) return status('Digite um código de sala.');
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { return status('Sem permissão do microfone.'); }
+  $('entrar').disabled = true;
+  status('Conectando...');
+  conectar(sala, 'a');
+};
+
+// Quem chega primeiro vira "a", o segundo vira "b"; quem acabou de entrar liga pro outro.
+function conectar(sala, lado) {
+  const base = 'apptela-' + sala + '-';
+  outro = base + (lado === 'a' ? 'b' : 'a');
+  peer = new Peer(base + lado);
+  peer.on('open', () => {
+    ['mudo', 'tela', 'sair'].forEach(i => $(i).hidden = false);
+    status('Na sala. Esperando a outra pessoa...');
+    ligar();
+  });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id' && lado === 'a') { peer.destroy(); conectar(sala, 'b'); }
+    else if (e.type === 'unavailable-id') status('Sala cheia (já tem 2 pessoas).');
+    else if (e.type === 'peer-unavailable') status('Na sala. Esperando a outra pessoa...');
+    else status('Erro: ' + e.type);
+  });
+  peer.on('call', c => {
+    if (c.metadata?.tela) { c.answer(); receberTela(c); return; }
+    c.answer(mic); receberVoz(c);
+    if (tela) enviarTela();
+  });
+}
+
+function ligar() {
+  receberVoz(peer.call(outro, mic));
+  if (tela) enviarTela();
+}
+
+function receberVoz(c) {
+  if (!c) return;
+  c.on('stream', s => { $('som').srcObject = s; status('Conectado! Vocês já podem conversar.'); });
+  c.on('close', () => status('A outra pessoa saiu. Esperando...'));
+}
+
+$('tela').onclick = async () => {
+  if (tela) return pararTela();
+  if (!navigator.mediaDevices.getDisplayMedia) return status('Celular não compartilha tela pelo navegador. Use o computador.');
+  try { tela = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }); } catch { return; }
+  tela.getVideoTracks()[0].onended = pararTela;
+  $('tela').textContent = 'Parar de compartilhar';
+  mostrarVideo(tela, true);
+  enviarTela();
+};
+
+function enviarTela() {
+  chamadaTela?.close();
+  chamadaTela = peer.call(outro, tela, { metadata: { tela: true } });
+}
+
+function pararTela() {
+  tela?.getTracks().forEach(t => t.stop());
+  tela = null;
+  chamadaTela?.close();
+  chamadaTela = null;
+  $('tela').textContent = 'Compartilhar tela';
+  $('video').hidden = true;
+}
+
+function receberTela(c) {
+  c.on('stream', s => {
+    mostrarVideo(s, false);
+    s.getVideoTracks()[0].onended = () => $('video').hidden = true;
+  });
+  c.on('close', () => $('video').hidden = true);
+}
+
+function mostrarVideo(s, meu) {
+  const v = $('video');
+  v.srcObject = s; v.muted = meu; v.hidden = false;
+}
+
+$('mudo').onclick = () => {
+  const t = mic.getAudioTracks()[0];
+  t.enabled = !t.enabled;
+  $('mudo').textContent = t.enabled ? 'Mutar' : 'Desmutar';
+};
+$('sair').onclick = () => location.reload();
+</script>
+</body>
+</html>
