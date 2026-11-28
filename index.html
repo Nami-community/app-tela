@@ -86,13 +86,9 @@ $('tela').onclick = async () => {
   try {
     tela = await navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: { ideal: 30, max: 60 }, width: { max: 1920 }, height: { max: 1080 } },
-      // sem filtros de chamada: o som do vídeo/música sai fiel, não picotado
-      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
-      systemAudio: 'include',
+      audio: false, // só imagem; a voz vai pela chamada
     });
   } catch { return; }
-  if (!tela.getAudioTracks().length)
-    status('Compartilhando SEM SOM. Para ter som: pare, compartilhe de novo escolhendo "Guia" ou "Tela inteira" e marque "Compartilhar áudio".');
   const video = tela.getVideoTracks()[0];
   video.contentHint = 'motion'; // prioriza fluidez (vídeo/jogo) em vez de travar para manter nitidez
   video.onended = pararTela;
@@ -135,14 +131,7 @@ function receberTela(c) {
 
 function mostrarVideo(s, meu) {
   const v = $('video');
-  v.srcObject = s; v.muted = meu; v.hidden = false;
-  // celular pode bloquear som automático; aí precisa de um toque
-  v.play().catch(() => {
-    v.muted = true; v.play();
-    if (meu) return;
-    status('Toque em qualquer lugar da tela para ouvir o som.');
-    document.addEventListener('click', () => { v.muted = false; v.play(); status('Som ligado.'); }, { once: true });
-  });
+  v.srcObject = s; v.muted = true; v.hidden = false; // tela vai sem som
 }
 
 $('mudo').onclick = () => {
