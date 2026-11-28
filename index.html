@@ -83,8 +83,15 @@ function receberVoz(c) {
 $('tela').onclick = async () => {
   if (tela) return pararTela();
   if (!navigator.mediaDevices.getDisplayMedia) return status('Celular não compartilha tela pelo navegador. Use o computador.');
-  try { tela = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }); } catch { return; }
-  tela.getVideoTracks()[0].onended = pararTela;
+  try {
+    tela = await navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: 30, max: 60 }, width: { max: 1920 }, height: { max: 1080 } },
+      audio: true,
+    });
+  } catch { return; }
+  const video = tela.getVideoTracks()[0];
+  video.contentHint = 'motion'; // prioriza fluidez (vídeo/jogo) em vez de travar para manter nitidez
+  video.onended = pararTela;
   $('tela').textContent = 'Parar de compartilhar';
   mostrarVideo(tela, true);
   enviarTela();
@@ -93,6 +100,16 @@ $('tela').onclick = async () => {
 function enviarTela() {
   chamadaTela?.close();
   chamadaTela = peer.call(outro, tela, { metadata: { tela: true } });
+  const pc = chamadaTela?.peerConnection;
+  pc?.addEventListener('connectionstatechange', () => {
+    if (pc.connectionState !== 'connected') return;
+    pc.getSenders().filter(s => s.track?.kind === 'video').forEach(s => {
+      const p = s.getParameters();
+      if (!p.encodings?.length) return;
+      p.encodings[0].maxBitrate = 4_000_000; // 4 Mbps: o padrão do navegador é bem menor e borra a tela
+      s.setParameters(p).catch(() => {});
+    });
+  });
 }
 
 function pararTela() {
